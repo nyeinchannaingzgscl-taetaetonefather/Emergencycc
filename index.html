@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Web - Emergency Numbers</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f1f5f9; display: flex; min-height: 100vh; }
+        .sidebar { width: 260px; background: #1e293b; color: #fff; padding: 1.5rem 1rem; position: fixed; height: 100vh; overflow-y: auto; }
+        .sidebar h2 { font-size: 1.4rem; margin-bottom: 2rem; }
+        .sidebar a { display: block; color: #cbd5e1; text-decoration: none; padding: 0.7rem 1rem; border-radius: 8px; margin-bottom: 0.4rem; cursor: pointer; transition: 0.2s; }
+        .sidebar a:hover, .sidebar a.active { background: #334155; color: #fff; }
+        .lang-switch { margin-top: 1rem; display: flex; gap: 0.5rem; }
+        .lang-switch button { background: rgba(255,255,255,0.2); border: none; color: #fff; padding: 0.4rem 0.8rem; border-radius: 20px; cursor: pointer; }
+        .lang-switch button.active { background: #fff; color: #1e293b; font-weight: bold; }
+        .main { margin-left: 260px; flex: 1; padding: 2rem; }
+        .search-box { width: 100%; max-width: 400px; padding: 0.6rem 1rem; border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 1.5rem; }
+        .card { background: #fff; border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+        .number-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 1rem; }
+        .number-item label { font-size: 0.8rem; color: #64748b; display: block; margin-bottom: 0.2rem; }
+        .number-item input { width: 100%; padding: 0.4rem; border: 1px solid #cbd5e1; border-radius: 6px; }
+        .actions { display: flex; gap: 0.5rem; margin-top: 1rem; }
+        button { background: #2563eb; color: #fff; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.9rem; }
+        button.delete { background: #dc2626; }
+        button.save { background: #16a34a; }
+        .add-form { background: #fff; border-radius: 12px; padding: 1.5rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
+        .add-form label { font-size: 0.85rem; color: #334155; margin-bottom: 0.2rem; display: block; }
+        .add-form input { width: 100%; padding: 0.4rem; border: 1px solid #cbd5e1; border-radius: 6px; }
+        .add-form button { grid-column: 1 / -1; margin-top: 0.5rem; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+<div class="sidebar">
+    <h2 id="sidebarTitle">Admin Panel</h2>
+    <a class="active" data-section="list" onclick="switchSection('list')">📋 <span id="navList">နိုင်ငံစာရင်း</span></a>
+    <a data-section="add" onclick="switchSection('add')">➕ <span id="navAdd">နိုင်ငံသစ်ထည့်ရန်</span></a>
+    <div class="lang-switch">
+        <button class="active" data-lang="my" onclick="setLang('my')">မြန်မာ</button>
+        <button data-lang="en" onclick="setLang('en')">English</button>
+    </div>
+</div>
+
+<div class="main">
+    <div id="sectionList">
+        <h2 id="listTitle">🌍 အရေးပေါ်နံပါတ်များ</h2>
+        <input type="text" class="search-box" id="searchInput" oninput="renderList()" placeholder="🔍 နိုင်ငံရှာရန်...">
+        <div id="countryContainer"></div>
+    </div>
+    <div id="sectionAdd" class="hidden">
+        <h2 id="addTitle">နိုင်ငံသစ်ထည့်သွင်းခြင်း</h2>
+        <div class="add-form">
+            <div><label id="lblCode">Country Code*</label><input id="addCode" maxlength="2"></div>
+            <div><label id="lblNameEn">English Name*</label><input id="addNameEn"></div>
+            <div><label id="lblNameMm">မြန်မာအမည်</label><input id="addNameMm"></div>
+            <div><label id="lblPolice">Police</label><input id="addPolice"></div>
+            <div><label id="lblAmbulance">Ambulance</label><input id="addAmbulance"></div>
+            <div><label id="lblFire">Fire</label><input id="addFire"></div>
+            <div><label id="lblGeneral">General</label><input id="addGeneral"></div>
+            <button id="btnAdd" onclick="addCountry()">ထည့်သွင်းမည်</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ✅ သင်၏ Supabase အစစ် ချိတ်ဆက်မှု (ပြင်စရာမလိုတော့ပါ)
+    const SUPABASE_URL = 'https://wuzqpmdkdawigbpdogeu.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_-E31swPsZXUI9tnn_RmKrQ_htWpjQqV';
+    const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const translations = {
+        my: { sidebarTitle:"အက်ဒမင် Panel", navList:"နိုင်ငံစာရင်း", navAdd:"နိုင်ငံသစ်ထည့်ရန်", listTitle:"🌍 အရေးပေါ်နံပါတ်များ", addTitle:"နိုင်ငံသစ်ထည့်သွင်းခြင်း",
+              lblCode:"Country Code*", lblNameEn:"English Name*", lblNameMm:"မြန်မာအမည်", lblPolice:"Police", lblAmbulance:"Ambulance", lblFire:"Fire", lblGeneral:"General",
+              btnAdd:"ထည့်သွင်းမည်", saveBtn:"💾 သိမ်းမည်", deleteBtn:"🗑️ ဖျက်မည်", noResult:"နိုင်ငံမတွေ့ပါ", searchPlaceholder:"🔍 နိုင်ငံရှာရန်..." },
+        en: { sidebarTitle:"Admin Panel", navList:"Country List", navAdd:"Add Country", listTitle:"🌍 Emergency Numbers", addTitle:"Add New Country",
+              lblCode:"Country Code*", lblNameEn:"English Name*", lblNameMm:"Myanmar Name", lblPolice:"Police", lblAmbulance:"Ambulance", lblFire:"Fire", lblGeneral:"General",
+              btnAdd:"Add Country", saveBtn:"💾 Save", deleteBtn:"🗑️ Delete", noResult:"No countries found", searchPlaceholder:"🔍 Search country..." }
+    };
+    let currentLang = 'my';
+    let allData = [];
+
+    function setLang(lang) {
+        currentLang = lang;
+        const t = translations[lang];
+        document.getElementById('sidebarTitle').innerText = t.sidebarTitle;
+        document.getElementById('navList').innerText = t.navList;
+        document.getElementById('navAdd').innerText = t.navAdd;
+        document.getElementById('listTitle').innerText = t.listTitle;
+        document.getElementById('addTitle').innerText = t.addTitle;
+        document.getElementById('lblCode').innerText = t.lblCode;
+        document.getElementById('lblNameEn').innerText = t.lblNameEn;
+        document.getElementById('lblNameMm').innerText = t.lblNameMm;
+        document.getElementById('lblPolice').innerText = t.lblPolice;
+        document.getElementById('lblAmbulance').innerText = t.lblAmbulance;
+        document.getElementById('lblFire').innerText = t.lblFire;
+        document.getElementById('lblGeneral').innerText = t.lblGeneral;
+        document.getElementById('btnAdd').innerText = t.btnAdd;
+        document.getElementById('searchInput').placeholder = t.searchPlaceholder;
+        document.querySelectorAll('.lang-switch button').forEach(b => b.classList.remove('active'));
+        document.querySelector(`.lang-switch button[data-lang="${lang}"]`).classList.add('active');
+        renderList();
+    }
+
+    async function fetchData() {
+        const { data, error } = await supabase.from('emergency_numbers').select('*').order('id');
+        if (error) { alert('Error fetching data: ' + error.message); return; }
+        allData = data;
+        renderList();
+    }
+
+    function renderList() {
+        const search = document.getElementById('searchInput')?.value.toLowerCase() || '';
+        const filtered = allData.filter(c => 
+            c.name_en.toLowerCase().includes(search) || 
+            c.name_mm.toLowerCase().includes(search) || 
+            c.country_code.toLowerCase().includes(search)
+        );
+        const t = translations[currentLang];
+        const container = document.getElementById('countryContainer');
+        if (filtered.length === 0) {
+            container.innerHTML = `<p style="text-align:center; padding:2rem;">${t.noResult}</p>`;
+            return;
+        }
+        container.innerHTML = filtered.map(c => `
+            <div class="card">
+                <div class="card-header">
+                    <strong>${c.name_en} (${c.country_code}) <span style="color:#64748b; font-weight:400;">- ${c.name_mm}</span></strong>
+                    <button class="delete" onclick="deleteCountry('${c.country_code}')">${t.deleteBtn}</button>
+                </div>
+                <div class="number-grid">
+                    <div class="number-item"><label>${t.lblPolice}</label><input id="pol-${c.country_code}" value="${c.police||''}"></div>
+                    <div class="number-item"><label>${t.lblAmbulance}</label><input id="amb-${c.country_code}" value="${c.ambulance||''}"></div>
+                    <div class="number-item"><label>${t.lblFire}</label><input id="fir-${c.country_code}" value="${c.fire||''}"></div>
+                    <div class="number-item"><label>${t.lblGeneral}</label><input id="gen-${c.country_code}" value="${c.general||''}"></div>
+                </div>
+                <div class="actions"><button class="save" onclick="saveCountry('${c.country_code}')">${t.saveBtn}</button></div>
+            </div>
+        `).join('');
+    }
+
+    async function saveCountry(code) {
+        const update = {
+            police: document.getElementById(`pol-${code}`).value.trim(),
+            ambulance: document.getElementById(`amb-${code}`).value.trim(),
+            fire: document.getElementById(`fir-${code}`).value.trim(),
+            general: document.getElementById(`gen-${code}`).value.trim()
+        };
+        const { error } = await supabase.from('emergency_numbers').update(update).eq('country_code', code);
+        if (error) { alert('Update failed: ' + error.message); return; }
+        alert(currentLang==='my'?'သိမ်းဆည်းပြီးပါပြီ':'Saved successfully');
+        fetchData();
+    }
+
+    async function deleteCountry(code) {
+        if (!confirm(currentLang==='my'?'ဖျက်မှာသေချာလား?':'Are you sure?')) return;
+        const { error } = await supabase.from('emergency_numbers').delete().eq('country_code', code);
+        if (error) { alert('Delete failed: ' + error.message); return; }
+        fetchData();
+    }
+
+    async function addCountry() {
+        const code = document.getElementById('addCode').value.trim().toUpperCase();
+        const nameEn = document.getElementById('addNameEn').value.trim();
+        const nameMm = document.getElementById('addNameMm').value.trim();
+        if (!code || !nameEn) { alert('Country code and English name are required.'); return; }
+        const newRow = {
+            country_code: code,
+            name_en: nameEn,
+            name_mm: nameMm || nameEn,
+            police: document.getElementById('addPolice').value.trim(),
+            ambulance: document.getElementById('addAmbulance').value.trim(),
+            fire: document.getElementById('addFire').value.trim(),
+            general: document.getElementById('addGeneral').value.trim()
+        };
+        const { error } = await supabase.from('emergency_numbers').insert(newRow);
+        if (error) { alert('Insert failed: ' + error.message); return; }
+        alert(currentLang==='my'?'ထည့်သွင်းပြီးပါပြီ':'Country added successfully');
+        ['addCode','addNameEn','addNameMm','addPolice','addAmbulance','addFire','addGeneral'].forEach(id => document.getElementById(id).value = '');
+        fetchData();
+    }
+
+    function switchSection(section) {
+        document.getElementById('sectionList').classList.toggle('hidden', section !== 'list');
+        document.getElementById('sectionAdd').classList.toggle('hidden', section !== 'add');
+        document.querySelectorAll('.sidebar a[data-section]').forEach(a => a.classList.remove('active'));
+        document.querySelector(`.sidebar a[data-section="${section}"]`).classList.add('active');
+    }
+
+    // Initial load
+    fetchData();
+    setLang('my');
+</script>
+</body>
+</html>
